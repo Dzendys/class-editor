@@ -10,6 +10,7 @@ on:
       build-dependent:
         description: 'Should build dependent repositories? (true/false)'
         required: false
+        type: boolean
         default: false
   push:
     branches:
@@ -18,6 +19,12 @@ on:
     - cron: "0 0 1 1 *"
 
 jobs:
-  plugins:
+  nightly:
     uses: OpenPonk/ci-scripts/.github/workflows/publish-nightly.yml@master
-    secrets: inherit
+    with:
+      build-dependent: ${{ inputs.build-dependent || false }}
+    secrets:
+      # One fine-grained PAT (repo-scoped, Actions: read/write) is stored as
+      # ACTIONS_ACCESS_TOKEN and reused for both required secrets.
+      ACTIONS_READ_ACCESS_TOKEN: ${{ secrets.ACTIONS_ACCESS_TOKEN }}
+      WORKFLOW_ACCESS_TOKEN: ${{ secrets.ACTIONS_ACCESS_TOKEN }}

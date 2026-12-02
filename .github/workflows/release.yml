@@ -4,8 +4,10 @@ on:
   release:
     types: [published]
   workflow_call:
-  
+
 jobs:
-  plugins:
-    uses: OpenPonk/ci-scripts/.github/workflows/publish-release.yml@master    
-    secrets: inherit
+  release:
+    uses: OpenPonk/ci-scripts/.github/workflows/publish-release.yml@master
+    secrets:
+      # Same fine-grained PAT as the Nightly workflow, stored under one name.
+      ACTIONS_READ_ACCESS_TOKEN: ${{ secrets.ACTIONS_ACCESS_TOKEN }}
