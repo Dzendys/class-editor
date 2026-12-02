@@ -167,3 +167,30 @@ OPUmlPropertyMagritteDescriptionsTest >> testWriteNavigabilityUpdatesModelWithou
 	self deny: secondEnd isNavigable description: 'Target property must become non-navigable after write: false'.
 	self assert: secondEnd owningAssociation identicalTo: association
 ]
+
+{ #category : 'tests' }
+OPUmlPropertyMagritteDescriptionsTest >> testCustomMultiplicityUpdatesModel [
+	| multDesc |
+	multDesc := descriptions descriptionMultiplicity.
+	multDesc accessor write: '1..5' to: viewModel.
+	self assert: secondEnd lowerBound value equals: 1.
+	self assert: secondEnd upperBound value equals: 5.
+	self assert: (multDesc accessor read: viewModel) equals: '1..5'.
+
+	multDesc accessor write: '2..*' to: viewModel.
+	self assert: secondEnd lowerBound value equals: 2.
+	self assert: secondEnd upperBound value equals: '*'.
+	self assert: (multDesc accessor read: viewModel) equals: '2..*'
+]
+
+{ #category : 'tests' }
+OPUmlPropertyMagritteDescriptionsTest >> testMultiplicityFieldUsesEditableDropListPresenter [
+	| form binding presenter |
+	form := OPPropertiesForm new.
+	form viewModel: viewModel.
+	binding := form bindings detect: [ :b | b description label = 'Multiplicity' ].
+	presenter := binding presenter.
+
+	self assert: (presenter isKindOf: OPEditableDropListPresenter).
+	self assert: presenter items asArray equals: #( '0..1' '1..1' '0..*' '1..*' )
+]
