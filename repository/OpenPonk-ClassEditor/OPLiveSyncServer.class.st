@@ -64,7 +64,7 @@ OPLiveSyncServer class >> isPortAvailable: aPort [
 	^ [
 		[
 			testSocket := Socket newTCP.
-			[ testSocket setOption: 'SO_REUSEADDR' value: 1 ] on: Error do: [ :e | ].
+			[ testSocket setOption: 'SO_REUSEADDR' value: (OSPlatform current isWindows ifTrue: [ 0 ] ifFalse: [ 1 ]) ] on: Error do: [ :e | ].
 			testSocket bindTo: #[ 127 0 0 1 ] port: aPort.
 			true ]
 			on: Error
@@ -280,6 +280,16 @@ OPLiveSyncServer >> clearHighlightsFor: aDiagramController [
 ]
 
 { #category : 'helpers' }
+OPLiveSyncServer >> elementsCountForModel: aModel [
+
+	aModel ifNil: [ ^ 0 ].
+	(aModel respondsTo: #packagedElements) ifTrue: [
+		^ aModel packagedElements size ].
+	(aModel respondsTo: #elements) ifTrue: [ ^ aModel elements size ].
+	^ 0
+]
+
+{ #category : 'helpers' }
 OPLiveSyncServer >> errorResponse: aMessage status: aStatusCode [
 
 	^ self
@@ -306,26 +316,44 @@ OPLiveSyncServer >> findActiveDiagramController [
 { #category : 'accessing' }
 OPLiveSyncServer >> findActiveModel [
 
-	| wb |
+	| wb models |
 	self findActiveDiagramController ifNotNil: [ :dc |
 		dc model ifNotNil: [ :m | ^ m ] ].
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ nil ].
 	wb projectController ifNil: [ ^ nil ].
 	wb projectController project ifNil: [ ^ nil ].
-	wb projectController project models ifEmpty: [ ^ nil ].
-	^ wb projectController project models first
+	models := wb projectController project models.
+	models ifEmpty: [ ^ nil ].
+	^ models
+		  detect: [ :m | m isKindOf: OPUMLPackage ]
+		  ifNone: [ models first ]
+]
+
+{ #category : 'accessing' }
+OPLiveSyncServer >> findActiveUMLModel [
+
+	| model |
+	model := self findActiveModel.
+	(model notNil and: [ model respondsTo: #packagedElements ]) ifTrue: [
+		^ model ].
+	^ nil
 ]
 
 { #category : 'accessing' }
 OPLiveSyncServer >> findActiveWorkbench [
 
-	^ OPWorkbench allInstances
-		  detect: [ :wb | wb hasWindow and: [ wb window isOpen ] ]
-		  ifNone: [
-			  OPWorkbench allInstances
-				  detect: [ :wb | wb projectController isNotNil ]
-				  ifNone: [ nil ] ]
+	| openWorkbenches |
+	openWorkbenches := OPWorkbench allInstances select: [ :wb |
+		                   wb hasWindow and: [ wb window isOpen ] ].
+	openWorkbenches ifEmpty: [ ^ nil ].
+	^ openWorkbenches reversed
+		  detect: [ :wb |
+			  wb projectController notNil and: [
+				  wb projectController project notNil and: [
+					  wb projectController project models anySatisfy: [ :m |
+						  m isKindOf: OPUMLPackage ] ] ] ]
+		  ifNone: [ openWorkbenches last ]
 ]
 
 { #category : 'helpers' }
@@ -603,8 +631,8 @@ OPLiveSyncServer >> responseForAddAssociation: aDictionary [
 	| fromName toName stereoName fromMult toMult fromRole toRole fromAgg toAgg wb model dc fromClass toClass assoc pFrom pTo stClass resultDict |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	fromName := aDictionary
@@ -688,8 +716,8 @@ OPLiveSyncServer >> responseForAddClass: aDictionary [
 	| name stereoName isAbstract isDataType attrList extName x y w h autoLayout wb model dc cls gen stClass resultDict |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	name := aDictionary at: 'name'.
@@ -772,8 +800,8 @@ OPLiveSyncServer >> responseForAddGeneralization: aDictionary [
 	| specName genName wb model dc specClass genClass existing gen resultDict |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	specName := aDictionary
@@ -818,8 +846,8 @@ OPLiveSyncServer >> responseForAddGeneralizationSet: aDictionary [
 	| name parentName childNames isDisjoint isComplete wb model dc parentClass genSet createdGens affectedGens resultDict |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	name := aDictionary at: 'name' ifAbsent: [ 'GS' ].
@@ -901,8 +929,8 @@ OPLiveSyncServer >> responseForAntipatterns: aRequest [
 	| wb model highlightParam highlight |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 
 	highlightParam := aRequest uri queryAt: 'highlight' ifAbsent: [ nil ].
 	highlight := highlightParam notNil and: [
@@ -939,8 +967,8 @@ OPLiveSyncServer >> responseForDelete: aDictionary [
 	| wb model dc key kind target specificName generalName |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	key := aDictionary at: 'id' ifAbsent: [ aDictionary at: 'name' ifAbsent: [ nil ] ].
@@ -1145,8 +1173,8 @@ OPLiveSyncServer >> responseForModel [
 	| dict model dc classesList assocsList gensList genSetsList wb |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	dict := Dictionary new.
@@ -1212,10 +1240,12 @@ OPLiveSyncServer >> responseForStatus [
 				dict at: 'modelsCount' put: proj models size ] ].
 		model := self findActiveModel.
 		model ifNotNil: [
-			dict at: 'modelName' put: model name.
-			dict at: 'elementsCount' put: model packagedElements size ].
+			(model respondsTo: #name) ifTrue: [
+				dict at: 'modelName' put: model name ].
+			dict at: 'elementsCount' put: (self elementsCountForModel: model) ].
 		dc := self findActiveDiagramController.
-		dc ifNotNil: [ dict at: 'diagramShapesCount' put: dc controllers size ] ]
+		(dc notNil and: [ dc respondsTo: #controllers ]) ifTrue: [
+			dict at: 'diagramShapesCount' put: dc controllers size ] ]
 	ifNil: [
 		dict at: 'modelsCount' put: 0 ].
 
@@ -1228,8 +1258,8 @@ OPLiveSyncServer >> responseForUpdateClass: aDictionary [
 	| key wb model dc cls stereoName newAttrs appendMode stClass |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 	dc := self findActiveDiagramController.
 
 	key := aDictionary at: 'id' ifAbsent: [ aDictionary at: 'name' ifAbsent: [ nil ] ].
@@ -1297,8 +1327,8 @@ OPLiveSyncServer >> responseForVerify: aRequest [
 	| wb model highlightParam highlight |
 	wb := self findActiveWorkbench.
 	wb ifNil: [ ^ self errorResponse: 'No active workbench' status: 400 ].
-	model := self findActiveModel.
-	model ifNil: [ ^ self errorResponse: 'No active model' status: 400 ].
+	model := self findActiveUMLModel.
+	model ifNil: [ ^ self errorResponse: 'No active UML/OntoUML model' status: 400 ].
 
 	highlightParam := aRequest uri queryAt: 'highlight' ifAbsent: [ nil ].
 	highlight := highlightParam notNil and: [

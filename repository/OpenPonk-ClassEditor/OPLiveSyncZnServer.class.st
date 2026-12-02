@@ -27,7 +27,7 @@ OPLiveSyncZnServer >> createBoundServerSocket [
 	socket := Socket newTCP.
 	[
 		| bufferSize |
-		[ socket setOption: 'SO_REUSEADDR' value: 1 ] on: Error do: [ :e | ].
+		[ socket setOption: 'SO_REUSEADDR' value: (OSPlatform current isWindows ifTrue: [ 0 ] ifFalse: [ 1 ]) ] on: Error do: [ :e | ].
 		[ socket setOption: 'TCP_NODELAY' value: 1 ] on: Error do: [ :e | ].
 		bufferSize := [ ZnNetworkingUtils socketBufferSize ] on: Error do: [ 4096 ].
 		[ socket setOption: 'SO_SNDBUF' value: bufferSize ] on: Error do: [ :e | ].

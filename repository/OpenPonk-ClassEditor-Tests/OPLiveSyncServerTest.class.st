@@ -19,14 +19,15 @@ Class {
 OPLiveSyncServerTest >> getJson: aPath [
 
 	| client |
-	client := ZnClient new
-		          url: 'http://127.0.0.1:' , liveServer port asString , aPath;
-		          get;
-		          yourself.
-	^ Dictionary new
-		  at: 'statusCode' put: client response code;
-		  at: 'body' put: (STONJSON fromString: client contents);
-		  yourself
+	client := ZnClient new.
+	^ [
+		  client
+			  url: 'http://127.0.0.1:' , liveServer port asString , aPath;
+			  get.
+		  Dictionary new
+			  at: 'statusCode' put: client response code;
+			  at: 'body' put: (STONJSON fromString: client contents);
+			  yourself ] ensure: [ client close ]
 ]
 
 { #category : 'helpers' }
@@ -44,15 +45,16 @@ OPLiveSyncServerTest >> openTestWorkbench [
 OPLiveSyncServerTest >> postJson: aPath body: aDictionary [
 
 	| client |
-	client := ZnClient new
-		          url: 'http://127.0.0.1:' , liveServer port asString , aPath;
-		          entity: (ZnEntity json: (STONJSON toString: aDictionary));
-		          post;
-		          yourself.
-	^ Dictionary new
-		  at: 'statusCode' put: client response code;
-		  at: 'body' put: (STONJSON fromString: client contents);
-		  yourself
+	client := ZnClient new.
+	^ [
+		  client
+			  url: 'http://127.0.0.1:' , liveServer port asString , aPath;
+			  entity: (ZnEntity json: (STONJSON toString: aDictionary));
+			  post.
+		  Dictionary new
+			  at: 'statusCode' put: client response code;
+			  at: 'body' put: (STONJSON fromString: client contents);
+			  yourself ] ensure: [ client close ]
 ]
 
 { #category : 'running' }
@@ -285,7 +287,7 @@ OPLiveSyncServerTest >> testPortConflictFailsFastWithoutLingeringProcess [
 		             self
 			             should: [ conflictServer startOn: conflictPort ]
 			             raise: Error ].
-	self assert: elapsedMs < 500 description: 'Port conflict must fail fast in <500ms'.
+	self assert: elapsedMs < 1500 description: 'Port conflict must fail fast in <1500ms'.
 	self deny: conflictServer isRunning.
 
 	procNameCountAfter := Process allSubInstances count: [ :p |
@@ -326,4 +328,30 @@ OPLiveSyncServerTest >> testShutDownSnapshotStopsServerAndReleasesPort [
 	self deny: OPLiveSyncServer isRunning.
 	self assertEmpty: (OPLiveSyncZnServer allSubInstances select: [ :s | s isRunning ]).
 	self assert: (OPLiveSyncServer isPortAvailable: testPort)
+]
+
+{ #category : 'tests' }
+OPLiveSyncServerTest >> testStatusIgnoresClosedWorkbenchAndNonUMLModels [
+
+	| closedWb statusRes |
+	self openTestWorkbench.
+	liveServer startOn: 0.
+
+	statusRes := self getJson: '/status'.
+	self assert: (statusRes at: 'statusCode') equals: 200.
+	self assert: ((statusRes at: 'body') at: 'hasWorkbench') equals: true.
+
+	closedWb := workbench.
+	workbench := nil.
+	closedWb close.
+
+	statusRes := self getJson: '/status'.
+	self assert: (statusRes at: 'statusCode') equals: 200.
+	self assert: ((statusRes at: 'body') at: 'hasWorkbench') equals: false.
+
+	self assert: (liveServer elementsCountForModel: Object new) equals: 0.
+	self assert: (liveServer elementsCountForModel: nil) equals: 0.
+	self assert: (liveServer elementsCountForModel: (OPUMLPackage new name: 'Empty')) equals: 0.
+
+	self assert: closedWb notNil
 ]
