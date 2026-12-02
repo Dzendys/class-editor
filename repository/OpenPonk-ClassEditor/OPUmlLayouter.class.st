@@ -113,6 +113,21 @@ OPUmlLayouter >> applyLayout: aThreeArgBlock [
 	self updateCanvas
 ]
 
+{ #category : 'private' }
+OPUmlLayouter >> breakCyclesIn: anEdgeCollection forBoxes: aBoxCollection [
+	"Filters out edges that would create directed cycles, prioritizing earlier edges (hierarchy first)."
+
+	| acyclicEdges |
+	acyclicEdges := OrderedCollection new.
+	anEdgeCollection do: [ :eachEdge |
+		| testEdges |
+		testEdges := acyclicEdges copy.
+		testEdges add: eachEdge.
+		(OPLayoutLoopDetector haveLoopsBoxes: aBoxCollection links: testEdges)
+			ifFalse: [ acyclicEdges add: eachEdge ] ].
+	^ acyclicEdges asGroup
+]
+
 { #category : 'layouts' }
 OPUmlLayouter >> circleLayout [
 	self
@@ -129,17 +144,19 @@ OPUmlLayouter >> defaultLayout [
 
 { #category : 'layouts' }
 OPUmlLayouter >> dominanceTreeLayout [
-	"Applies a dominance tree layout to boxes and relationships, falling back silently to grid layout on cycles."
+	"Applies a dominance tree layout to boxes and relationships, falling back to grid layout on hierarchy cycles while breaking cycles on associations."
 
 	self applyLayout: [ :boxes :hierarchy :links |
-			(OPLayoutLoopDetector haveLoopsBoxes: boxes links: hierarchy , links)
+			(OPLayoutLoopDetector haveLoopsBoxes: boxes links: hierarchy)
 				ifTrue: [ self applyGridLayoutOn: boxes ]
 				ifFalse: [
+						| effectiveEdges |
+						effectiveEdges := self breakCyclesIn: hierarchy , links forBoxes: boxes.
 						RSDominanceTreeLayout new
 							verticallyReverse;
 							verticalGap: 100;
 							horizontalGap: 100;
-							on: boxes edges: hierarchy , links ] ]
+							on: boxes edges: effectiveEdges ] ]
 ]
 
 { #category : 'layouts' }
@@ -163,34 +180,36 @@ OPUmlLayouter >> layoutInnerContentOf: aContainerElement shapes: directShapes ed
 
 { #category : 'layouts' }
 OPUmlLayouter >> sugiyamaLayout [
-	"Applies a Sugiyama layout to boxes and relationships, falling back silently to grid layout on cycles."
+	"Applies a Sugiyama layout to boxes and relationships, falling back to grid layout on hierarchy cycles while breaking cycles on associations."
 
 	self applyLayout: [ :boxes :hierarchy :links |
-			(OPLayoutLoopDetector haveLoopsBoxes: boxes links: hierarchy , links)
+			(OPLayoutLoopDetector haveLoopsBoxes: boxes links: hierarchy)
 				ifTrue: [ self applyGridLayoutOn: boxes ]
 				ifFalse: [
-						| centerY |
+						| centerY effectiveEdges |
+						effectiveEdges := self breakCyclesIn: hierarchy , links forBoxes: boxes.
 						RSSugiyamaLayout new
 							verticalGap: 100;
 							horizontalGap: 100;
-							on: boxes edges: hierarchy , links.
+							on: boxes edges: effectiveEdges.
 						centerY := (RSGroup withAll: boxes) encompassingRectangle center y.
 						boxes do: [ :each | each translateBy: 0 @ 2 * (centerY - each position y) ] ] ]
 ]
 
 { #category : 'layouts' }
 OPUmlLayouter >> treeLayout [
-	"Applies a tree layout to boxes and relationships, falling back silently to grid layout on cycles."
+	"Applies a tree layout to boxes and relationships, falling back to grid layout on hierarchy cycles while breaking cycles on associations."
 
 	self applyLayout: [ :boxes :hierarchy :links |
-			(OPLayoutLoopDetector haveLoopsBoxes: boxes links: hierarchy , links)
+			(OPLayoutLoopDetector haveLoopsBoxes: boxes links: hierarchy)
 				ifTrue: [ self applyGridLayoutOn: boxes ]
 				ifFalse: [
-						| centerY |
+						| centerY effectiveEdges |
+						effectiveEdges := self breakCyclesIn: hierarchy , links forBoxes: boxes.
 						RSTreeLayout new
 							verticalGap: 100;
 							horizontalGap: 100;
-							on: boxes edges: hierarchy , links.
+							on: boxes edges: effectiveEdges.
 						centerY := (RSGroup withAll: boxes) encompassingRectangle center y.
 						boxes do: [ :each | each translateBy: 0 @ 2 * (centerY - each position y) ] ] ]
 ]

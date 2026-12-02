@@ -473,3 +473,41 @@ OPUmlLayouterTest >> testTreeLayoutWithGeneralizationCycleFallsBackToGridLayout 
 		assert: distinctYCount <= 2
 		description: 'Grid layout fallback on 3 classes must arrange them in at most 2 rows rather than a 3-level tree'
 ]
+
+{ #category : 'tests' }
+OPUmlLayouterTest >> testSugiyamaLayoutWithCyclicAssociationsDoesNotFallBackToGrid [
+
+	| classA classB classC assocAB assocBC assocCA layouter shapeA shapeB shapeC |
+	classA := OPUMLClass new name: 'ClassA'.
+	classB := OPUMLClass new name: 'ClassB'.
+	classC := OPUMLClass new name: 'ClassC'.
+	model packagedElements
+		add: classA;
+		add: classB;
+		add: classC.
+
+	assocAB := OPUMLAssociation new name: 'ab'.
+	assocAB memberEnds
+		add: (OPUMLProperty new name: 'a'; owningAssociation: assocAB; type: classA);
+		add: (OPUMLProperty new name: 'b'; owningAssociation: assocAB; type: classB).
+	assocBC := OPUMLAssociation new name: 'bc'.
+	assocBC memberEnds
+		add: (OPUMLProperty new name: 'b'; owningAssociation: assocBC; type: classB);
+		add: (OPUMLProperty new name: 'c'; owningAssociation: assocBC; type: classC).
+	assocCA := OPUMLAssociation new name: 'ca'.
+	assocCA memberEnds
+		add: (OPUMLProperty new name: 'c'; owningAssociation: assocCA; type: classC);
+		add: (OPUMLProperty new name: 'a'; owningAssociation: assocCA; type: classA).
+	model packagedElements addAll: { assocAB. assocBC. assocCA }.
+
+	diagramController showAllElements.
+
+	layouter := OPUmlLayouter new diagramController: diagramController.
+	layouter sugiyamaLayout.
+
+	shapeA := (diagramController controllerForModel: classA) roassalShape.
+	shapeB := (diagramController controllerForModel: classB) roassalShape.
+	shapeC := (diagramController controllerForModel: classC) roassalShape.
+
+	self assert: ({ shapeA position y rounded. shapeB position y rounded. shapeC position y rounded } asSet size > 1)
+]
