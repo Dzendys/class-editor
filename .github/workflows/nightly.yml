@@ -74,6 +74,8 @@ jobs:
         run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }} --vm "$PHARO_VM"
         shell: bash
         timeout-minutes: 40
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Create zip
         run: ci-scripts/.github/scripts/build-win.ps1
         env:
@@ -119,6 +121,8 @@ jobs:
         run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }} --vm "$PHARO_VM"
         shell: bash
         timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Prepare zip script
         run: chmod u+x ci-scripts/.github/scripts/build-linux.sh
       - name: Create zip
@@ -156,6 +160,8 @@ jobs:
         run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }}
         shell: bash
         timeout-minutes: 20
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Prepare zip script
         run: chmod u+x ci-scripts/.github/scripts/build-mac.sh
       - name: Create zip
@@ -193,6 +199,8 @@ jobs:
         run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }}
         shell: bash
         timeout-minutes: 20
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Prepare zip script
         run: chmod u+x ci-scripts/.github/scripts/build-mac.sh
       - name: Create zip
