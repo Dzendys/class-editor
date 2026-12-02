@@ -57,6 +57,31 @@ OPUmlClassEditorPlugin >> defaultModelName [
 ]
 
 { #category : 'accessing' }
+OPUmlClassEditorPlugin >> defaultStyleSheet [
+	| sheet |
+	sheet := super defaultStyleSheet.
+	{
+		'Kind' -> '#C8E6C9'.
+		'SubKind' -> '#C8E6C9'.
+		'Collective' -> '#D5E8D4'.
+		'Quantity' -> '#D5E8D4'.
+		'Role' -> '#FFF2CC'.
+		'Phase' -> '#FFF9C4'.
+		'Category' -> '#DAE8FC'.
+		'Mixin' -> '#E1F5FE'.
+		'RoleMixin' -> '#FFE6CC'.
+		'PhaseMixin' -> '#FFF2CC'.
+		'Relator' -> '#F8CECC'.
+		'Mode' -> '#E1D5E7'.
+		'Quality' -> '#F3E5F5'.
+		'DataType' -> '#ECEFF1'.
+		'Datatype' -> '#ECEFF1'
+	} asDictionary keysAndValuesDo: [ :stereo :hex |
+		sheet atType: stereo set: #fillColor to: (Color fromHexString: hex) ].
+	^ sheet
+]
+
+{ #category : 'accessing' }
 OPUmlClassEditorPlugin >> defaultProfiles [
 	^ self class defaultProfiles
 ]
