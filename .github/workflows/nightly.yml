@@ -6,25 +6,262 @@ concurrency:
 
 on:
   workflow_dispatch:
-    inputs:
-      build-dependent:
-        description: 'Should build dependent repositories? (true/false)'
-        required: false
-        type: boolean
-        default: false
   push:
     branches:
       - 'master'
   schedule:
     - cron: "0 0 1 1 *"
 
+permissions:
+  contents: write
+
+env:
+  REPOSITORY_NAME: ${{ github.event.repository.name }}
+  PROJECT_NAME: 'openponk-${{ github.event.repository.name }}'
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  VERSION: 'nightly'
+  RUN_ID: ${{ github.run_id }}
+  PHARO_VERSION: 14
+
 jobs:
-  nightly:
-    uses: OpenPonk/ci-scripts/.github/workflows/publish-nightly.yml@master
-    with:
-      build-dependent: ${{ inputs.build-dependent || false }}
-    secrets:
-      # One fine-grained PAT (repo-scoped, Actions: read/write) is stored as
-      # ACTIONS_ACCESS_TOKEN and reused for both required secrets.
-      ACTIONS_READ_ACCESS_TOKEN: ${{ secrets.ACTIONS_ACCESS_TOKEN }}
-      WORKFLOW_ACCESS_TOKEN: ${{ secrets.ACTIONS_ACCESS_TOKEN }}
+  init:
+    runs-on: ubuntu-latest
+    name: 'Initialize build environment'
+    outputs:
+      build_date: ${{ steps.set-date.outputs.build_date }}
+    steps:
+      - name: Generate, log and validate build date
+        id: set-date
+        shell: bash
+        run: |
+          DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          if [[ ! "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+            echo "ERROR: Generated date '$DATE' is not in valid ISO 8601 format!"
+            exit 1
+          fi
+          echo "Generated UTC build date: $DATE"
+          echo "build_date=$DATE" >> "$GITHUB_OUTPUT"
+
+  build-win:
+    needs: init
+    runs-on: windows-latest
+    env:
+      PLATFORM: win
+    name: 'Build Windows'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Prepare scripts directory
+        run: md ci-scripts
+      - name: Checkout scripts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: OpenPonk/ci-scripts
+          path: ci-scripts
+      - name: Configure VM environment
+        shell: bash
+        run: |
+          echo "VM_DIR=$RUNNER_TEMP/pharo-vm" >> "$GITHUB_ENV"
+          echo "PHARO_VM=$RUNNER_TEMP/pharo-vm/pharo" >> "$GITHUB_ENV"
+      - name: Prepare patched Pharo VM
+        run: bash ci-scripts/.github/scripts/prepare-patched-pharo-vm.sh
+        shell: bash
+      - name: Load SmalltalkCI environment
+        uses: hpi-swa/setup-smalltalkCI@1.6.3
+        id: smalltalkci
+        with:
+          smalltalk-image: Pharo64-${{ env.PHARO_VERSION }}
+      - name: Prepare image and test
+        run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }} --vm "$PHARO_VM"
+        shell: bash
+        timeout-minutes: 40
+      - name: Create zip
+        run: ci-scripts/.github/scripts/build-win.ps1
+        env:
+          BUILD_DATE: ${{ needs.init.outputs.build_date }}
+      - name: Cache zip
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+          enableCrossOsArchive: true
+
+  build-linux:
+    needs: init
+    runs-on: ubuntu-latest
+    env:
+      PLATFORM: linux
+    name: 'Build Linux'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Prepare scripts directory
+        run: mkdir ci-scripts
+      - name: Checkout scripts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: OpenPonk/ci-scripts
+          path: ci-scripts
+      - name: Check line endings
+        run: bash ci-scripts/.github/scripts/check-line-endings.sh
+      - name: Configure VM environment
+        shell: bash
+        run: |
+          echo "VM_DIR=$RUNNER_TEMP/pharo-vm" >> "$GITHUB_ENV"
+          echo "PHARO_VM=$RUNNER_TEMP/pharo-vm/pharo" >> "$GITHUB_ENV"
+      - name: Prepare patched Pharo VM
+        run: bash ci-scripts/.github/scripts/prepare-patched-pharo-vm.sh
+      - name: Load SmalltalkCI environment
+        uses: hpi-swa/setup-smalltalkCI@1.6.3
+        id: smalltalkci
+        with:
+          smalltalk-image: Pharo64-${{ env.PHARO_VERSION }}
+      - name: Prepare image and test
+        run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }} --vm "$PHARO_VM"
+        shell: bash
+        timeout-minutes: 15
+      - name: Prepare zip script
+        run: chmod u+x ci-scripts/.github/scripts/build-linux.sh
+      - name: Create zip
+        run: ci-scripts/.github/scripts/build-linux.sh
+        env:
+          BUILD_DATE: ${{ needs.init.outputs.build_date }}
+      - name: Cache zip
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+
+  build-mac-intel:
+    needs: init
+    runs-on: macos-15-intel
+    env:
+      PLATFORM: mac-intel
+    name: 'Build Mac Intel'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Prepare scripts directory
+        run: mkdir ci-scripts
+      - name: Checkout scripts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: OpenPonk/ci-scripts
+          path: ci-scripts
+      - name: Load SmalltalkCI environment
+        uses: hpi-swa/setup-smalltalkCI@1.6.3
+        id: smalltalkci
+        with:
+          smalltalk-image: Pharo64-${{ env.PHARO_VERSION }}
+      - name: Prepare image and test
+        run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }}
+        shell: bash
+        timeout-minutes: 20
+      - name: Prepare zip script
+        run: chmod u+x ci-scripts/.github/scripts/build-mac.sh
+      - name: Create zip
+        run: ci-scripts/.github/scripts/build-mac.sh
+        env:
+          BUILD_DATE: ${{ needs.init.outputs.build_date }}
+      - name: Cache zip
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+
+  build-mac-arm:
+    needs: init
+    runs-on: macos-latest
+    env:
+      PLATFORM: mac-arm
+    name: 'Build Mac ARM'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Prepare scripts directory
+        run: mkdir ci-scripts
+      - name: Checkout scripts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: OpenPonk/ci-scripts
+          path: ci-scripts
+      - name: Load SmalltalkCI environment
+        uses: hpi-swa/setup-smalltalkCI@1.6.3
+        id: smalltalkci
+        with:
+          smalltalk-image: Pharo64-${{ env.PHARO_VERSION }}
+      - name: Prepare image and test
+        run: smalltalkci -s ${{ steps.smalltalkci.outputs.smalltalk-image }}
+        shell: bash
+        timeout-minutes: 20
+      - name: Prepare zip script
+        run: chmod u+x ci-scripts/.github/scripts/build-mac.sh
+      - name: Create zip
+        run: ci-scripts/.github/scripts/build-mac.sh
+        env:
+          BUILD_DATE: ${{ needs.init.outputs.build_date }}
+      - name: Cache zip
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-${{ env.PLATFORM }}-${{ env.VERSION }}.zip
+
+  publish-release:
+    needs: [init, build-win, build-linux, build-mac-intel, build-mac-arm]
+    runs-on: ubuntu-latest
+    name: 'Publish nightly release'
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TITLE: nightly-${{ needs.init.outputs.build_date }}
+    steps:
+      - name: Restore Windows zip
+        id: get-win
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-win-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-win-${{ env.VERSION }}.zip
+          enableCrossOsArchive: true
+      - name: Restore Linux zip
+        id: get-linux
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-linux-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-linux-${{ env.VERSION }}.zip
+      - name: Restore Mac Intel zip
+        id: get-mac-intel
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-mac-intel-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-mac-intel-${{ env.VERSION }}.zip
+      - name: Restore Mac ARM zip
+        id: get-mac-arm
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ env.PROJECT_NAME }}-mac-arm-${{ env.VERSION }}.zip
+          key: ${{ github.run_id }}-${{ github.run_number }}_${{ env.PROJECT_NAME }}-mac-arm-${{ env.VERSION }}.zip
+      - name: Verify all 4 zips were restored
+        shell: bash
+        run: |
+          for p in win linux mac-intel mac-arm; do
+            f="${PROJECT_NAME}-${p}-${VERSION}.zip"
+            if [[ ! -s "$f" ]]; then
+              echo "ERROR: Missing or empty archive $f"
+              exit 1
+            fi
+            ls -lh "$f"
+          done
+      - name: Re-create nightly pre-release and upload assets
+        shell: bash
+        run: |
+          gh release delete nightly --repo "${{ github.repository }}" --cleanup-tag --yes || true
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/nightly" 2>/dev/null || true
+          gh release create nightly \
+            "${PROJECT_NAME}-win-${VERSION}.zip" \
+            "${PROJECT_NAME}-linux-${VERSION}.zip" \
+            "${PROJECT_NAME}-mac-intel-${VERSION}.zip" \
+            "${PROJECT_NAME}-mac-arm-${VERSION}.zip" \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "${RELEASE_TITLE}" \
+            --prerelease \
+            --notes "Automated nightly build (${RELEASE_TITLE}) from commit ${{ github.sha }}."
